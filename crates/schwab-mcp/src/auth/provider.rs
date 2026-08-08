@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use tracing;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -37,7 +38,10 @@ async fn register_client(
         .storage
         .insert_oauth_client(&client_id, &client_secret, &req.redirect_uris, &req.client_name)
         .await
-        .map_err(|_| axum::http::StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| {
+            tracing::error!(error = %e, "failed to insert oauth client during registration");
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        })?;
 
     Ok(Json(RegisterResponse {
         client_id,
