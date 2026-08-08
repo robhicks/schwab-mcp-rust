@@ -10,6 +10,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use subtle::ConstantTimeEq;
 use tracing;
 
 #[derive(Clone)]
@@ -140,7 +141,8 @@ async fn token(State(state): State<AppState>, Form(req): Form<TokenRequest>) -> 
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::BAD_REQUEST)?;
-    if client.client_secret != req.client_secret {
+    let secrets_match: bool = client.client_secret.as_bytes().ct_eq(req.client_secret.as_bytes()).into();
+    if !secrets_match {
         return Err(StatusCode::BAD_REQUEST);
     }
 
