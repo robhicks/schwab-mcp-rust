@@ -50,6 +50,10 @@ impl Storage {
         Self { pool }
     }
 
+    pub async fn migrate(&self) -> Result<(), sqlx::migrate::MigrateError> {
+        sqlx::migrate!("./migrations").run(&self.pool).await
+    }
+
     pub async fn insert_oauth_client(&self, client_id: &str, client_secret: &str, redirect_uris: &[String], name: &str) -> Result<(), sqlx::Error> {
         sqlx::query!(
             "INSERT INTO oauth_clients (client_id, client_secret, redirect_uris, name) VALUES ($1, $2, $3, $4)",
