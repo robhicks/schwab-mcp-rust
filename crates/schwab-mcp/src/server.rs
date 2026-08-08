@@ -63,6 +63,14 @@ impl SchwabTools {
 
         Ok(SchwabClient::new(self.schwab_config.api_base_url.clone(), tokens.access_token))
     }
+
+    /// Test-only accessor onto the tool router, used to assert that `#[tool]` methods are
+    /// actually registered and discoverable through rmcp's real dispatch machinery (as opposed
+    /// to just being callable as plain Rust methods). Not part of the production API surface.
+    #[cfg(test)]
+    pub(crate) fn tool_router(&self) -> &rmcp::handler::server::router::tool::ToolRouter<Self> {
+        &self.tool_router
+    }
 }
 
 #[tool_handler]
