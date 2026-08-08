@@ -17,4 +17,6 @@ pub enum AuthError {
     InvalidCode,
     #[error("pkce verification failed")]
     InvalidPkce,
+    #[error("unexpected response shape from Schwab: {0}")]
+    SchwabResponseShape(String),
 }

@@ -56,7 +56,9 @@ pub async fn handle_schwab_callback(
     let preference = schwab_api::trader::get_user_preference(&schwab_client).await?;
     let schwab_user_id = preference["streamerInfo"][0]["schwabClientCustomerId"]
         .as_str()
-        .ok_or(AuthError::InvalidState)?
+        .ok_or_else(|| AuthError::SchwabResponseShape(
+            "missing streamerInfo[0].schwabClientCustomerId in getUserPreference response".to_string(),
+        ))?
         .to_string();
 
     storage
