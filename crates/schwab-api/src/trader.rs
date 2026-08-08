@@ -116,3 +116,34 @@ pub async fn replace_order(client: &SchwabClient, params: ReplaceOrderParams) ->
     let path = format!("{BASE}/accounts/{}/orders/{}", params.account_number, params.order_id);
     client.put_json_location(&path, &params.order).await
 }
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetTransactionsParams {
+    #[serde(skip)]
+    pub account_number: String,
+    pub start_date: String,
+    pub end_date: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    pub types: String,
+}
+
+pub async fn get_transactions(client: &SchwabClient, params: GetTransactionsParams) -> Result<Value, SchwabApiError> {
+    let path = format!("{BASE}/accounts/{}/transactions", params.account_number);
+    client.get_json(&path, &params).await
+}
+
+pub struct GetTransactionParams {
+    pub account_number: String,
+    pub transaction_id: i64,
+}
+
+pub async fn get_transaction(client: &SchwabClient, params: GetTransactionParams) -> Result<Value, SchwabApiError> {
+    let path = format!("{BASE}/accounts/{}/transactions/{}", params.account_number, params.transaction_id);
+    client.get_json(&path, &()).await
+}
+
+pub async fn get_user_preference(client: &SchwabClient) -> Result<Value, SchwabApiError> {
+    client.get_json(&format!("{BASE}/userPreference"), &()).await
+}
