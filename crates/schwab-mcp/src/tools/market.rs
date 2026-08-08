@@ -13,6 +13,81 @@ pub struct GetQuotesToolParams {
     pub indicative: Option<bool>,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetQuoteBySymbolIdToolParams {
+    pub symbol_id: String,
+    pub fields: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct SearchInstrumentsToolParams {
+    pub symbol: String,
+    pub projection: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetInstrumentByCusipToolParams {
+    pub cusip_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetMarketHoursToolParams {
+    pub markets: String,
+    pub date: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetMarketHoursByMarketIdToolParams {
+    pub market_id: String,
+    pub date: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetMoversToolParams {
+    pub symbol_id: String,
+    pub sort: String,
+    pub frequency: Option<i32>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetOptionChainToolParams {
+    pub symbol: String,
+    pub contract_type: Option<String>,
+    pub strike_count: Option<i32>,
+    pub include_underlying_quote: Option<bool>,
+    pub strategy: Option<String>,
+    pub interval: Option<f64>,
+    pub strike: Option<f64>,
+    pub range: Option<String>,
+    pub from_date: Option<String>,
+    pub to_date: Option<String>,
+    pub volatility: Option<f64>,
+    pub underlying_price: Option<f64>,
+    pub interest_rate: Option<f64>,
+    pub days_to_expiration: Option<i32>,
+    pub exp_month: Option<String>,
+    pub option_type: Option<String>,
+    pub entitlement: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetOptionExpirationChainToolParams {
+    pub symbol: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct GetPriceHistoryToolParams {
+    pub symbol: String,
+    pub period_type: Option<String>,
+    pub period: Option<i32>,
+    pub frequency_type: Option<String>,
+    pub frequency: Option<i32>,
+    pub start_date: Option<i64>,
+    pub end_date: Option<i64>,
+    pub need_extended_hours_data: Option<bool>,
+    pub need_previous_close: Option<bool>,
+}
+
 #[tool_router(router = market_tool_router, vis = "pub(crate)")]
 impl SchwabTools {
     #[tool(description = "Real-time quotes for multiple symbols")]
@@ -24,6 +99,86 @@ impl SchwabTools {
         )
         .await
         .map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Detailed quote for a single symbol")]
+    pub async fn get_quote_by_symbol_id(&self, Parameters(p): Parameters<GetQuoteBySymbolIdToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_quote_by_symbol_id(&client, schwab_api::market::GetQuoteBySymbolIdParams { symbol_id: p.symbol_id, fields: p.fields })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Search securities by symbol with fundamental data or projections")]
+    pub async fn search_instruments(&self, Parameters(p): Parameters<SearchInstrumentsToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::search_instruments(&client, schwab_api::market::SearchInstrumentsParams { symbol: p.symbol, projection: p.projection })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Get instrument details by CUSIP")]
+    pub async fn get_instrument_by_cusip(&self, Parameters(p): Parameters<GetInstrumentByCusipToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_instrument_by_cusip(&client, schwab_api::market::GetInstrumentByCusipParams { cusip_id: p.cusip_id })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Market operating hours across markets")]
+    pub async fn get_market_hours(&self, Parameters(p): Parameters<GetMarketHoursToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_market_hours(&client, schwab_api::market::GetMarketHoursParams { markets: p.markets, date: p.date })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Market hours for one specific market")]
+    pub async fn get_market_hours_by_market_id(&self, Parameters(p): Parameters<GetMarketHoursByMarketIdToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_market_hours_by_market_id(&client, schwab_api::market::GetMarketHoursByMarketIdParams { market_id: p.market_id, date: p.date })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Top movers for an index ($SPX, $COMPX, $DJI, etc.)")]
+    pub async fn get_movers(&self, Parameters(p): Parameters<GetMoversToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_movers(&client, schwab_api::market::GetMoversParams { symbol_id: p.symbol_id, sort: p.sort, frequency: p.frequency })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Full options chain with Greeks")]
+    pub async fn get_option_chain(&self, Parameters(p): Parameters<GetOptionChainToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_option_chain(&client, schwab_api::market::GetOptionChainParams {
+            symbol: p.symbol, contract_type: p.contract_type, strike_count: p.strike_count,
+            include_underlying_quote: p.include_underlying_quote, strategy: p.strategy, interval: p.interval,
+            strike: p.strike, range: p.range, from_date: p.from_date, to_date: p.to_date, volatility: p.volatility,
+            underlying_price: p.underlying_price, interest_rate: p.interest_rate, days_to_expiration: p.days_to_expiration,
+            exp_month: p.exp_month, option_type: p.option_type, entitlement: p.entitlement,
+        }).await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Option expiration dates for a symbol")]
+    pub async fn get_option_expiration_chain(&self, Parameters(p): Parameters<GetOptionExpirationChainToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_option_expiration_chain(&client, schwab_api::market::GetOptionExpirationChainParams { symbol: p.symbol })
+            .await.map_err(to_mcp_error)?;
+        json_result(data)
+    }
+
+    #[tool(description = "Historical price data with period/frequency parameters")]
+    pub async fn get_price_history(&self, Parameters(p): Parameters<GetPriceHistoryToolParams>) -> Result<CallToolResult, McpError> {
+        let client = self.schwab_client_for_session().await?;
+        let data = schwab_api::market::get_price_history(&client, schwab_api::market::GetPriceHistoryParams {
+            symbol: p.symbol, period_type: p.period_type, period: p.period, frequency_type: p.frequency_type,
+            frequency: p.frequency, start_date: p.start_date, end_date: p.end_date,
+            need_extended_hours_data: p.need_extended_hours_data, need_previous_close: p.need_previous_close,
+        }).await.map_err(to_mcp_error)?;
         json_result(data)
     }
 }
@@ -154,5 +309,146 @@ mod tests {
         let registered_names: Vec<String> =
             tools.tool_router().list_all().into_iter().map(|t| t.name.to_string()).collect();
         assert!(registered_names.contains(&"get_quotes".to_string()));
+    }
+
+    async fn tools_with_valid_session(pool: PgPool, schwab_server: &MockServer) -> (SchwabTools, AuthContext) {
+        let storage = Storage::from_pool(pool);
+        storage
+            .upsert_schwab_tokens(&SchwabTokenRow {
+                schwab_user_id: "SCHWAB-USER-1".into(),
+                access_token: "valid-at".into(),
+                refresh_token: "valid-rt".into(),
+                expires_at: Utc::now() + Duration::minutes(20),
+            })
+            .await
+            .unwrap();
+        let tools = SchwabTools::new(
+            storage,
+            SchwabAuthConfig {
+                client_id: "schwab-cid".into(),
+                client_secret: "schwab-secret".into(),
+                redirect_uri: "https://our-server.example.com/schwab/callback".into(),
+                oauth_base_url: schwab_server.uri(),
+                api_base_url: schwab_server.uri(),
+                state_key: [5u8; 32],
+            },
+        );
+        (tools, AuthContext { schwab_user_id: "SCHWAB-USER-1".into() })
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_quote_by_symbol_id_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/AAPL/quotes"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"AAPL": {}})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetQuoteBySymbolIdToolParams { symbol_id: "AAPL".into(), fields: None });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_quote_by_symbol_id(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn search_instruments_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/instruments"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"instruments": []})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(SearchInstrumentsToolParams { symbol: "AAPL".into(), projection: "symbol-search".into() });
+        let result = CURRENT_AUTH.scope(ctx, tools.search_instruments(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_instrument_by_cusip_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/instruments/037833100"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"instruments": []})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetInstrumentByCusipToolParams { cusip_id: "037833100".into() });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_instrument_by_cusip(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_market_hours_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/markets"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetMarketHoursToolParams { markets: "equity".into(), date: None });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_market_hours(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_market_hours_by_market_id_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/markets/equity"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetMarketHoursByMarketIdToolParams { market_id: "equity".into(), date: None });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_market_hours_by_market_id(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_movers_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/movers/$SPX"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"screeners": []})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetMoversToolParams { symbol_id: "$SPX".into(), sort: "up".into(), frequency: None });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_movers(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_option_chain_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/chains"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"symbol": "AAPL"})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetOptionChainToolParams {
+            symbol: "AAPL".into(), contract_type: None, strike_count: None, include_underlying_quote: None,
+            strategy: None, interval: None, strike: None, range: None, from_date: None, to_date: None,
+            volatility: None, underlying_price: None, interest_rate: None, days_to_expiration: None,
+            exp_month: None, option_type: None, entitlement: None,
+        });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_option_chain(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_option_expiration_chain_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/expirationchain"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"expirationList": []})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetOptionExpirationChainToolParams { symbol: "AAPL".into() });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_option_expiration_chain(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn get_price_history_tool_works(pool: PgPool) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET")).and(path("/marketdata/v1/pricehistory"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"candles": []})))
+            .mount(&server).await;
+        let (tools, ctx) = tools_with_valid_session(pool, &server).await;
+        let params = Parameters(GetPriceHistoryToolParams {
+            symbol: "AAPL".into(), period_type: None, period: None, frequency_type: None, frequency: None,
+            start_date: None, end_date: None, need_extended_hours_data: None, need_previous_close: None,
+        });
+        let result = CURRENT_AUTH.scope(ctx, tools.get_price_history(params)).await.unwrap();
+        assert_eq!(result.is_error, Some(false));
     }
 }
