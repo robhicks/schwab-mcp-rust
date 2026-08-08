@@ -1,8 +1,18 @@
+pub mod middleware;
 pub mod pkce;
 pub mod provider;
 pub mod schwab;
 pub mod state;
 pub mod util;
+
+#[derive(Debug, Clone)]
+pub struct AuthContext {
+    pub schwab_user_id: String,
+}
+
+tokio::task_local! {
+    pub static CURRENT_AUTH: AuthContext;
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
