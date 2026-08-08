@@ -20,11 +20,12 @@ impl SchwabTools {
             storage,
             schwab_config,
             http: reqwest::Client::new(),
-            // `#[tool_router(router = market_tool_router)]` lives on the impl block in
-            // tools/market.rs, which actually carries the `#[tool]` methods — this block
-            // only has `new`/`schwab_client_for_session`, so it stays unannotated. Task 18
-            // adds `+ Self::trader_tool_router()` here once tools/trader.rs exists.
-            tool_router: Self::market_tool_router(),
+            // `#[tool_router(router = market_tool_router)]` and
+            // `#[tool_router(router = trader_tool_router)]` live on the impl blocks in
+            // tools/market.rs and tools/trader.rs, which actually carry the `#[tool]`
+            // methods — this block only has `new`/`schwab_client_for_session`, so it stays
+            // unannotated. Both routers are combined here so all 22 tools are reachable.
+            tool_router: Self::market_tool_router() + Self::trader_tool_router(),
         }
     }
 

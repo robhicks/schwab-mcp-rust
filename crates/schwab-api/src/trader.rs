@@ -15,7 +15,7 @@ pub async fn get_accounts(client: &SchwabClient, params: GetAccountsParams) -> R
     client.get_json(&format!("{BASE}/accounts"), &params).await
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountNumberHash {
     pub account_number: String,
