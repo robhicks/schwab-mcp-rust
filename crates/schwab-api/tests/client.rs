@@ -67,3 +67,29 @@ async fn post_json_location_returns_location_header_with_empty_body() {
 
     assert_eq!(location, Some("/trader/v1/accounts/HASH123/orders/999".to_string()));
 }
+
+#[tokio::test]
+async fn post_json_location_parses_error_detail_on_non_401_failure() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/trader/v1/accounts/HASH123/orders"))
+        .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({
+            "errors": [{"id": "x", "status": "400", "title": "Bad Request", "detail": "Insufficient buying power"}]
+        })))
+        .mount(&server)
+        .await;
+
+    let client = SchwabClient::new(server.uri(), "test-token".to_string());
+    let err = client
+        .post_json_location("/trader/v1/accounts/HASH123/orders", &serde_json::json!({}))
+        .await
+        .unwrap_err();
+
+    match err {
+        schwab_api::SchwabApiError::Api { status, detail } => {
+            assert_eq!(status, 400);
+            assert_eq!(detail, "Insufficient buying power");
+        }
+        _ => panic!("Expected Api error, got {:?}", err),
+    }
+}

@@ -111,18 +111,12 @@ impl SchwabClient {
             .json(body)
             .send()
             .await?;
-        let status = resp.status();
-        if status.as_u16() == 401 {
-            return Err(SchwabApiError::Unauthorized);
-        }
-        if !status.is_success() {
-            return Err(SchwabApiError::Api { status: status.as_u16(), detail: "order request failed".to_string() });
-        }
         let location = resp
             .headers()
             .get("Location")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
+        Self::handle_response(resp).await?;
         Ok(location)
     }
 
@@ -138,18 +132,12 @@ impl SchwabClient {
             .json(body)
             .send()
             .await?;
-        let status = resp.status();
-        if status.as_u16() == 401 {
-            return Err(SchwabApiError::Unauthorized);
-        }
-        if !status.is_success() {
-            return Err(SchwabApiError::Api { status: status.as_u16(), detail: "order request failed".to_string() });
-        }
         let location = resp
             .headers()
             .get("Location")
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
+        Self::handle_response(resp).await?;
         Ok(location)
     }
 }
