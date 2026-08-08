@@ -37,7 +37,6 @@ impl std::io::Write for RedactingWriter {
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        use std::io::Write as _;
         std::io::stdout().flush()
     }
 }
