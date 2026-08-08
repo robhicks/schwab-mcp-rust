@@ -84,3 +84,97 @@ pub async fn get_market_hours_by_market_id(
     let path = format!("{BASE}/markets/{}", params.market_id);
     client.get_json(&path, &params).await
 }
+
+#[derive(Debug, Serialize)]
+pub struct GetMoversParams {
+    #[serde(skip)]
+    pub symbol_id: String,
+    pub sort: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frequency: Option<i32>,
+}
+
+pub async fn get_movers(client: &SchwabClient, params: GetMoversParams) -> Result<Value, SchwabApiError> {
+    let path = format!("{BASE}/movers/{}", params.symbol_id);
+    client.get_json(&path, &params).await
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetOptionChainParams {
+    pub symbol: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contract_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strike_count: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub include_underlying_quote: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interval: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strike: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volatility: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub underlying_price: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interest_rate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days_to_expiration: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp_month: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub option_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entitlement: Option<String>,
+}
+
+pub async fn get_option_chain(client: &SchwabClient, params: GetOptionChainParams) -> Result<Value, SchwabApiError> {
+    client.get_json(&format!("{BASE}/chains"), &params).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct GetOptionExpirationChainParams {
+    pub symbol: String,
+}
+
+pub async fn get_option_expiration_chain(
+    client: &SchwabClient,
+    params: GetOptionExpirationChainParams,
+) -> Result<Value, SchwabApiError> {
+    client.get_json(&format!("{BASE}/expirationchain"), &params).await
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GetPriceHistoryParams {
+    pub symbol: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub period_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub period: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frequency_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frequency: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_date: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_date: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub need_extended_hours_data: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub need_previous_close: Option<bool>,
+}
+
+pub async fn get_price_history(client: &SchwabClient, params: GetPriceHistoryParams) -> Result<Value, SchwabApiError> {
+    client.get_json(&format!("{BASE}/pricehistory"), &params).await
+}
