@@ -1855,6 +1855,7 @@ dependencies = [
  "hmac",
  "http-body-util",
  "rand 0.8.7",
+ "regex",
  "reqwest",
  "rmcp",
  "schemars",

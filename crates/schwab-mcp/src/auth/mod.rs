@@ -1,3 +1,8 @@
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+
 pub mod middleware;
 pub mod pkce;
 pub mod provider;
@@ -30,4 +35,26 @@ pub enum AuthError {
     InvalidPkce,
     #[error("unexpected response shape from Schwab: {0}")]
     SchwabResponseShape(String),
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OAuthErrorBody {
+    pub error: String,
+    pub error_description: String,
+}
+
+impl IntoResponse for AuthError {
+    fn into_response(self) -> Response {
+        let (status, error) = match &self {
+            AuthError::InvalidRequest(_) | AuthError::InvalidState => (StatusCode::BAD_REQUEST, "invalid_request"),
+            AuthError::InvalidClient => (StatusCode::UNAUTHORIZED, "invalid_client"),
+            AuthError::InvalidCode | AuthError::InvalidPkce => (StatusCode::BAD_REQUEST, "invalid_grant"),
+            AuthError::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "server_error"),
+            AuthError::Schwab(_) => (StatusCode::BAD_GATEWAY, "server_error"),
+            AuthError::SchwabResponseShape(_) => (StatusCode::BAD_GATEWAY, "server_error"),
+        };
+        (status, Json(OAuthErrorBody { error: error.to_string(), error_description: self.to_string() })).into_response()
+    }
 }
