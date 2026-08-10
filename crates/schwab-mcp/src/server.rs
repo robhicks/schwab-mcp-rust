@@ -1,7 +1,7 @@
 use crate::auth::schwab::SchwabAuthConfig;
 use crate::auth::{AuthContext, CURRENT_AUTH};
 use crate::storage::{SchwabTokenRow, Storage};
-use rmcp::model::{CallToolRequestParams, CallToolResult, Content, PaginatedRequestParams, ServerInfo};
+use rmcp::model::{CallToolRequestParams, CallToolResult, Content, PaginatedRequestParams, ServerCapabilities, ServerInfo};
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use schwab_api::SchwabClient;
@@ -99,6 +99,7 @@ impl SchwabTools {
 impl ServerHandler for SchwabTools {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
+            capabilities: ServerCapabilities::builder().enable_tools().build(),
             instructions: Some(
                 "Access Charles Schwab brokerage account data (quotes, accounts, orders, transactions) for the \
                  account connected to this session."
@@ -167,4 +168,38 @@ pub(crate) fn json_result(data: impl Serialize) -> Result<CallToolResult, McpErr
 pub(crate) fn to_mcp_error(err: impl std::fmt::Display) -> McpError {
     tracing::error!(error = %err, "tool call failed");
     McpError::internal_error("internal error", None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::schwab::SchwabAuthConfig;
+
+    /// Guards against the `initialize` response omitting the `tools` capability. MCP
+    /// clients gate `tools/list` on the server advertising this capability (see MCP
+    /// spec: capabilities declare which endpoints a server supports) — with it unset,
+    /// every `#[tool]` method stays correctly registered in `tool_router` but no
+    /// compliant client ever calls `tools/list` to discover them, so the server appears
+    /// to expose zero tools even though `call_tool`/`list_tools` both work fine if
+    /// invoked directly.
+    #[tokio::test]
+    async fn get_info_advertises_the_tools_capability() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://unused/unused")
+            .expect("connect_lazy does not require a live connection");
+        let storage = Storage::from_pool(pool);
+        let tools = SchwabTools::new(
+            storage,
+            SchwabAuthConfig {
+                client_id: "schwab-cid".into(),
+                client_secret: "schwab-secret".into(),
+                redirect_uri: "https://our-server.example.com/schwab/callback".into(),
+                oauth_base_url: "https://example.com".into(),
+                api_base_url: "https://example.com".into(),
+                state_key: [5u8; 32],
+            },
+        );
+
+        assert!(tools.get_info().capabilities.tools.is_some(), "server must advertise the tools capability or clients won't call tools/list");
+    }
 }
