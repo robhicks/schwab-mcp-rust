@@ -198,6 +198,7 @@ pub struct OAuthAuthorizationServerMetadata {
     pub code_challenge_methods_supported: Vec<String>,
     pub grant_types_supported: Vec<String>,
     pub response_types_supported: Vec<String>,
+    pub token_endpoint_auth_methods_supported: Vec<String>,
 }
 
 async fn oauth_authorization_server_metadata(State(state): State<AppState>) -> Json<OAuthAuthorizationServerMetadata> {
@@ -209,6 +210,10 @@ async fn oauth_authorization_server_metadata(State(state): State<AppState>) -> J
         code_challenge_methods_supported: vec!["S256".to_string()],
         grant_types_supported: vec!["authorization_code".to_string()],
         response_types_supported: vec!["code".to_string()],
+        // RFC 8414 defaults this to `client_secret_basic` when omitted, but `token()` only
+        // reads credentials from the form body (`client_secret_post`), not the Authorization
+        // header — declare it explicitly so a spec-following client doesn't pick the wrong one.
+        token_endpoint_auth_methods_supported: vec!["client_secret_post".to_string()],
         issuer,
     })
 }
@@ -587,6 +592,7 @@ mod tests {
         assert_eq!(json["code_challenge_methods_supported"], serde_json::json!(["S256"]));
         assert_eq!(json["grant_types_supported"], serde_json::json!(["authorization_code"]));
         assert_eq!(json["response_types_supported"], serde_json::json!(["code"]));
+        assert_eq!(json["token_endpoint_auth_methods_supported"], serde_json::json!(["client_secret_post"]));
     }
 
     #[sqlx::test(migrations = "./migrations")]
