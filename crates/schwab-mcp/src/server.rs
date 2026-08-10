@@ -1,8 +1,9 @@
 use crate::auth::schwab::SchwabAuthConfig;
-use crate::auth::CURRENT_AUTH;
+use crate::auth::{AuthContext, CURRENT_AUTH};
 use crate::storage::{SchwabTokenRow, Storage};
-use rmcp::model::{CallToolResult, Content, ServerInfo};
-use rmcp::{tool_handler, ErrorData as McpError, ServerHandler};
+use rmcp::model::{CallToolRequestParams, CallToolResult, Content, PaginatedRequestParams, ServerInfo};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use schwab_api::SchwabClient;
 use serde::Serialize;
 
@@ -74,7 +75,6 @@ impl SchwabTools {
     }
 }
 
-#[tool_handler]
 impl ServerHandler for SchwabTools {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
@@ -85,6 +85,46 @@ impl ServerHandler for SchwabTools {
             ),
             ..Default::default()
         }
+    }
+
+    // Hand-expanded equivalent of `#[tool_handler]` (see rmcp_macros::tool_handler), with one
+    // deliberate change to `call_tool`: `#[tool_handler]`'s generated body would dispatch
+    // straight into `self.tool_router.call(tcc)`, and every `#[tool]` method (in tools/market.rs
+    // and tools/trader.rs) resolves its caller's identity via `schwab_client_for_session`, which
+    // reads the `CURRENT_AUTH` task-local set by the bearer-auth middleware (Task 14).
+    //
+    // That task-local doesn't reach here: `StreamableHttpService`/`LocalSessionManager` handle
+    // an MCP session on one long-lived task spawned once at `initialize` time (see
+    // `LocalSessionManager::create_session` in rmcp), which outlives — and is never nested
+    // inside — the `.await` tree of any single HTTP request, so `CURRENT_AUTH.scope(ctx,
+    // next.run(req))` in the middleware never covers it. Calling a tool this way previously
+    // panicked on the task-local being unset, which (since the panic unwound the session's
+    // request-serving task without ever answering the pending request) surfaced as the whole
+    // request hanging forever rather than as a clean error.
+    //
+    // Per-request state *does* reach here another way: `rmcp` re-injects each HTTP request's
+    // `http::request::Parts` (extensions and all) into the corresponding JSON-RPC message before
+    // routing it to the session task, and exposes it on `context.extensions`. The bearer-auth
+    // middleware stashes the `AuthContext` there too (`req.extensions_mut().insert(ctx)`), so we
+    // recover it below and re-scope `CURRENT_AUTH` around the dispatch for this one call —
+    // restoring exactly the task-local contract every `#[tool]` method already relies on.
+    async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResult, McpError> {
+        let auth_ctx = context
+            .extensions
+            .get::<axum::http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<AuthContext>())
+            .cloned()
+            .ok_or_else(|| McpError::internal_error("missing auth context for tool call", None))?;
+        let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        CURRENT_AUTH.scope(auth_ctx, self.tool_router.call(tcc)).await
+    }
+
+    async fn list_tools(&self, _request: Option<PaginatedRequestParams>, _context: RequestContext<RoleServer>) -> Result<rmcp::model::ListToolsResult, McpError> {
+        Ok(rmcp::model::ListToolsResult { tools: self.tool_router.list_all(), meta: None, next_cursor: None })
+    }
+
+    fn get_tool(&self, name: &str) -> Option<rmcp::model::Tool> {
+        self.tool_router.get(name).cloned()
     }
 }
 

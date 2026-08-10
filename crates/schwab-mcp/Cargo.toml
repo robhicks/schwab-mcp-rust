@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 schwab-api = { path = "../schwab-api" }
-rmcp = { version = "0", features = ["server", "schemars", "transport-streamable-http-server"] }
+rmcp = { version = "0", features = ["server", "client", "schemars", "transport-streamable-http-server", "transport-streamable-http-client-reqwest"] }
 axum = "0.7"
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
@@ -40,3 +40,9 @@ wiremock = "0.6"
 urlencoding = "2"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+# rmcp 0.17's `transport-streamable-http-client-reqwest` feature pins reqwest
+# 0.13, which is a distinct major version (hence a distinct `Client` type)
+# from the reqwest 0.12 this crate uses for talking to Schwab. Cargo can't
+# unify those, so the end-to-end test pulls its own reqwest 0.13 instance
+# under a renamed key purely to construct the rmcp client transport.
+reqwest-rmcp-client = { package = "reqwest", version = "0.13", features = ["json"] }

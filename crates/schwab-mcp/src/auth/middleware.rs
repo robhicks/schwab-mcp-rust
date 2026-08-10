@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::Response;
 
-pub async fn bearer_auth(State(storage): State<Storage>, req: Request<Body>, next: Next) -> Result<Response, StatusCode> {
+pub async fn bearer_auth(State(storage): State<Storage>, mut req: Request<Body>, next: Next) -> Result<Response, StatusCode> {
     let token = req
         .headers()
         .get(axum::http::header::AUTHORIZATION)
@@ -22,6 +22,22 @@ pub async fn bearer_auth(State(storage): State<Storage>, req: Request<Body>, nex
         .ok_or(StatusCode::UNAUTHORIZED)?;
 
     let ctx = AuthContext { schwab_user_id: mcp_token.schwab_user_id };
+
+    // Also stamp the `AuthContext` onto the request's own `http::Extensions`.
+    //
+    // `CURRENT_AUTH.scope` below only propagates through the `.await` tree of
+    // `next.run(req)` — i.e. the axum task handling *this* HTTP request. That
+    // works for ordinary handlers, but `rmcp`'s `StreamableHttpService` handles
+    // the MCP session on a separate, long-lived task spawned once at
+    // `initialize` time (see `LocalSessionManager::create_session`), which
+    // outlives any single HTTP request and therefore never observes this
+    // task-local. `rmcp` re-injects each individual HTTP request's
+    // `http::request::Parts` (including its extensions) into the corresponding
+    // JSON-RPC message before handing it to that session task, so stashing the
+    // context here lets `SchwabTools::call_tool` (in `server.rs`) recover it
+    // per-request and re-scope `CURRENT_AUTH` from inside the session task.
+    req.extensions_mut().insert(ctx.clone());
+
     Ok(CURRENT_AUTH.scope(ctx, next.run(req)).await)
 }
 
