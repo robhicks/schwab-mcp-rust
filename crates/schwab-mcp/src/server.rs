@@ -109,6 +109,13 @@ impl ServerHandler for SchwabTools {
     // recover it below and re-scope `CURRENT_AUTH` around the dispatch for this one call —
     // restoring exactly the task-local contract every `#[tool]` method already relies on.
     async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResult, McpError> {
+        // Relies on axum and rmcp resolving to the same major version of the `http`
+        // crate (currently unified at http 1.5.0, per Cargo.lock) for this TypeId
+        // downcast to succeed. If a future independent version bump of either
+        // dependency de-unifies that, every tool call will start failing with
+        // "missing auth context for tool call" (a clean McpError, not silent
+        // wrong-auth or a panic) — check Cargo.lock's `http` package entries first
+        // if that happens.
         let auth_ctx = context
             .extensions
             .get::<axum::http::request::Parts>()
