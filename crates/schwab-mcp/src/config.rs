@@ -14,6 +14,12 @@ pub struct AppConfig {
     pub environment: String,
     pub schwab_oauth_base_url: String,
     pub schwab_api_base_url: String,
+    /// This server's own externally-reachable base URL (e.g.
+    /// `https://schwab-mcp.example.com` or `http://127.0.0.1:8788` for local dev), used as
+    /// the OAuth `issuer` when building RFC 8414/9728 discovery metadata. No default: a
+    /// wrong guess here would silently produce broken discovery metadata pointing clients
+    /// at the wrong host.
+    pub public_base_url: String,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -48,6 +54,7 @@ impl AppConfig {
             schwab_redirect_uri: get("SCHWAB_REDIRECT_URI")?,
             cookie_encryption_key,
             database_url: get("DATABASE_URL")?,
+            public_base_url: get("PUBLIC_BASE_URL")?,
             bind_address: vars.get("BIND_ADDRESS").cloned().unwrap_or_else(|| "0.0.0.0:8788".to_string()),
             log_level: vars.get("LOG_LEVEL").cloned().unwrap_or_else(|| "info".to_string()),
             environment: vars.get("ENVIRONMENT").cloned().unwrap_or_else(|| "production".to_string()),
@@ -79,6 +86,7 @@ mod tests {
         vars.insert("SCHWAB_REDIRECT_URI".to_string(), "https://example.com/schwab/callback".to_string());
         vars.insert("COOKIE_ENCRYPTION_KEY".to_string(), "0".repeat(64));
         vars.insert("DATABASE_URL".to_string(), "postgres://localhost/schwab_mcp".to_string());
+        vars.insert("PUBLIC_BASE_URL".to_string(), "http://127.0.0.1:8788".to_string());
         vars
     }
 
@@ -125,6 +133,22 @@ mod tests {
         vars.remove("SCHWAB_CLIENT_ID");
         let err = AppConfig::from_map(&vars).unwrap_err();
         assert!(matches!(err, ConfigError::Missing(field) if field == "SCHWAB_CLIENT_ID"));
+    }
+
+    #[test]
+    fn public_base_url_is_required_with_no_default() {
+        let mut vars = valid_vars();
+        vars.remove("PUBLIC_BASE_URL");
+        let err = AppConfig::from_map(&vars).unwrap_err();
+        assert!(matches!(err, ConfigError::Missing(field) if field == "PUBLIC_BASE_URL"));
+    }
+
+    #[test]
+    fn public_base_url_is_parsed() {
+        let mut vars = valid_vars();
+        vars.insert("PUBLIC_BASE_URL".to_string(), "https://schwab-mcp.example.com".to_string());
+        let config = AppConfig::from_map(&vars).unwrap();
+        assert_eq!(config.public_base_url, "https://schwab-mcp.example.com");
     }
 
     #[test]

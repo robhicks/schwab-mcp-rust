@@ -12,6 +12,7 @@ fn config_vars(database_url: &str, schwab_base: &str) -> HashMap<String, String>
     vars.insert("DATABASE_URL".to_string(), database_url.to_string());
     vars.insert("SCHWAB_OAUTH_BASE_URL".to_string(), schwab_base.to_string());
     vars.insert("SCHWAB_API_BASE_URL".to_string(), schwab_base.to_string());
+    vars.insert("PUBLIC_BASE_URL".to_string(), "http://127.0.0.1:8788".to_string());
     vars
 }
 

@@ -5,7 +5,7 @@ pub mod server;
 pub mod storage;
 pub mod tools;
 
-use auth::middleware::bearer_auth;
+use auth::middleware::{bearer_auth, AuthState};
 use auth::provider::{provider_router, AppState};
 use config::AppConfig;
 use rmcp::transport::streamable_http_server::session::local::LocalSessionManager;
@@ -18,7 +18,11 @@ pub async fn build_router(config: &AppConfig) -> anyhow::Result<axum::Router> {
     storage.migrate().await?;
 
     let schwab_config = config.schwab_auth_config();
-    let app_state = AppState { storage: storage.clone(), schwab_config: schwab_config.clone() };
+    let app_state = AppState {
+        storage: storage.clone(),
+        schwab_config: schwab_config.clone(),
+        public_base_url: config.public_base_url.clone(),
+    };
     let oauth_routes = provider_router(app_state);
 
     let mcp_storage = storage.clone();
@@ -28,9 +32,10 @@ pub async fn build_router(config: &AppConfig) -> anyhow::Result<axum::Router> {
         LocalSessionManager::default().into(),
         StreamableHttpServerConfig::default(),
     );
+    let auth_state = AuthState { storage: storage.clone(), public_base_url: config.public_base_url.clone() };
     let mcp_router = axum::Router::new()
         .nest_service("/mcp", mcp_service)
-        .layer(axum::middleware::from_fn_with_state(storage, bearer_auth));
+        .layer(axum::middleware::from_fn_with_state(auth_state, bearer_auth));
 
     Ok(oauth_routes.merge(mcp_router))
 }

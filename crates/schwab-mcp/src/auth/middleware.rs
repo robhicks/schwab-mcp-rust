@@ -2,24 +2,46 @@ use crate::auth::{AuthContext, CURRENT_AUTH};
 use crate::storage::Storage;
 use axum::body::Body;
 use axum::extract::{Request, State};
+use axum::http::header::WWW_AUTHENTICATE;
 use axum::http::StatusCode;
 use axum::middleware::Next;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 
-pub async fn bearer_auth(State(storage): State<Storage>, mut req: Request<Body>, next: Next) -> Result<Response, StatusCode> {
-    let token = req
+/// State for the `bearer_auth` middleware layer: the token store, plus this server's own
+/// public base URL so a 401 response can point the client at RFC 9728 discovery metadata
+/// (`GET /.well-known/oauth-protected-resource`, added in `auth::provider`).
+#[derive(Clone)]
+pub struct AuthState {
+    pub storage: Storage,
+    pub public_base_url: String,
+}
+
+pub async fn bearer_auth(State(auth_state): State<AuthState>, mut req: Request<Body>, next: Next) -> Result<Response, Response> {
+    let www_authenticate = format!(
+        "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
+        auth_state.public_base_url
+    );
+    let unauthorized =
+        || (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, www_authenticate.clone())]).into_response();
+
+    let token = match req
         .headers()
         .get(axum::http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or(StatusCode::UNAUTHORIZED)?
-        .to_string();
+    {
+        Some(token) => token.to_string(),
+        None => return Err(unauthorized()),
+    };
 
-    let mcp_token = storage
-        .get_valid_mcp_token(&token)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let mcp_token = match auth_state.storage.get_valid_mcp_token(&token).await {
+        Ok(Some(mcp_token)) => mcp_token,
+        Ok(None) => return Err(unauthorized()),
+        Err(e) => {
+            tracing::error!(error = %e, "mcp token lookup failed");
+            return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+    };
 
     let ctx = AuthContext { schwab_user_id: mcp_token.schwab_user_id };
 
@@ -59,10 +81,13 @@ mod tests {
         CURRENT_AUTH.with(|ctx| ctx.schwab_user_id.clone())
     }
 
+    const TEST_ISSUER: &str = "https://issuer.example.com";
+
     fn app(storage: Storage) -> Router {
+        let auth_state = AuthState { storage: storage.clone(), public_base_url: TEST_ISSUER.to_string() };
         Router::new()
             .route("/mcp", get(protected_handler))
-            .layer(middleware::from_fn_with_state(storage.clone(), bearer_auth))
+            .layer(middleware::from_fn_with_state(auth_state, bearer_auth))
             .with_state(storage)
     }
 
@@ -100,6 +125,21 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn unauthorized_response_carries_www_authenticate_pointing_at_resource_metadata(pool: PgPool) {
+        let response = app(Storage::from_pool(pool))
+            .oneshot(HttpRequest::builder().uri("/mcp").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let www_authenticate = response.headers().get(axum::http::header::WWW_AUTHENTICATE).unwrap().to_str().unwrap();
+        assert_eq!(
+            www_authenticate,
+            format!("Bearer resource_metadata=\"{TEST_ISSUER}/.well-known/oauth-protected-resource\"")
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]

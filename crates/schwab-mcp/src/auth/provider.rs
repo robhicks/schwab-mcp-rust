@@ -18,6 +18,9 @@ use tracing;
 pub struct AppState {
     pub storage: Storage,
     pub schwab_config: SchwabAuthConfig,
+    /// This server's own externally-reachable base URL, used as the OAuth `issuer` in the
+    /// RFC 8414/9728 discovery documents served below.
+    pub public_base_url: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -58,34 +61,42 @@ async fn register_client(
     }))
 }
 
+// Every field here is semantically required by the OAuth authorize request, but is typed
+// `Option<String>` and validated by hand in `authorize` below rather than left non-optional.
+// A non-optional field that's missing or the wrong type causes axum's `Query` extractor to
+// reject the request *before* the handler runs, producing a bare non-JSON rejection body
+// instead of the structured `{"error": ..., "error_description": ...}` shape every other
+// failure mode in this router uses (via `AuthError`'s `IntoResponse` impl).
 #[derive(Debug, Deserialize)]
 pub struct AuthorizeQuery {
-    pub client_id: String,
-    pub redirect_uri: String,
-    pub response_type: String,
-    pub code_challenge: String,
-    pub code_challenge_method: String,
+    pub client_id: Option<String>,
+    pub redirect_uri: Option<String>,
+    pub response_type: Option<String>,
+    pub code_challenge: Option<String>,
+    pub code_challenge_method: Option<String>,
     pub state: Option<String>,
 }
 
 async fn authorize(State(state): State<AppState>, Query(q): Query<AuthorizeQuery>) -> Result<impl IntoResponse, AuthError> {
-    if q.response_type != "code" {
+    let client_id = q.client_id.ok_or_else(|| AuthError::InvalidRequest("missing client_id".to_string()))?;
+    let redirect_uri = q.redirect_uri.ok_or_else(|| AuthError::InvalidRequest("missing redirect_uri".to_string()))?;
+    let response_type = q.response_type.ok_or_else(|| AuthError::InvalidRequest("missing response_type".to_string()))?;
+    let code_challenge = q.code_challenge.ok_or_else(|| AuthError::InvalidRequest("missing code_challenge".to_string()))?;
+    let code_challenge_method =
+        q.code_challenge_method.ok_or_else(|| AuthError::InvalidRequest("missing code_challenge_method".to_string()))?;
+
+    if response_type != "code" {
         return Err(AuthError::InvalidRequest("response_type must be \"code\"".to_string()));
     }
-    if q.code_challenge_method != "S256" {
+    if code_challenge_method != "S256" {
         return Err(AuthError::InvalidRequest("code_challenge_method must be \"S256\"".to_string()));
     }
-    let client = state.storage.get_oauth_client(&q.client_id).await?.ok_or(AuthError::InvalidClient)?;
-    if !client.redirect_uris.contains(&q.redirect_uri) {
+    let client = state.storage.get_oauth_client(&client_id).await?.ok_or(AuthError::InvalidClient)?;
+    if !client.redirect_uris.contains(&redirect_uri) {
         return Err(AuthError::InvalidClient);
     }
 
-    let oauth_state = OAuthState {
-        client_id: q.client_id,
-        redirect_uri: q.redirect_uri,
-        code_challenge: q.code_challenge,
-        mcp_client_state: q.state,
-    };
+    let oauth_state = OAuthState { client_id, redirect_uri, code_challenge, mcp_client_state: q.state };
     let encoded = encode_state(&state.schwab_config.state_key, &oauth_state)?;
     let url = build_schwab_authorize_url(&state.schwab_config, &encoded);
     Ok((StatusCode::FOUND, [(LOCATION, url)]))
@@ -109,14 +120,18 @@ async fn schwab_callback(State(state): State<AppState>, Query(q): Query<Callback
     Ok((StatusCode::FOUND, [(LOCATION, redirect_url.to_string())]))
 }
 
+// As with `AuthorizeQuery` above: every field is semantically required, but typed
+// `Option<String>` and validated by hand in `token` below so a missing/malformed field
+// produces the router's structured `{"error": ..., "error_description": ...}` body instead
+// of axum's default `Form` extractor rejection.
 #[derive(Debug, Deserialize)]
 pub struct TokenRequest {
-    pub grant_type: String,
-    pub code: String,
-    pub redirect_uri: String,
-    pub client_id: String,
-    pub client_secret: String,
-    pub code_verifier: String,
+    pub grant_type: Option<String>,
+    pub code: Option<String>,
+    pub redirect_uri: Option<String>,
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    pub code_verifier: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -129,20 +144,27 @@ pub struct TokenResponse {
 const MCP_TOKEN_LIFETIME_SECS: i64 = 60 * 60 * 24 * 365;
 
 async fn token(State(state): State<AppState>, Form(req): Form<TokenRequest>) -> Result<Json<TokenResponse>, AuthError> {
-    if req.grant_type != "authorization_code" {
+    let grant_type = req.grant_type.ok_or_else(|| AuthError::InvalidRequest("missing grant_type".to_string()))?;
+    let code = req.code.ok_or_else(|| AuthError::InvalidRequest("missing code".to_string()))?;
+    let redirect_uri = req.redirect_uri.ok_or_else(|| AuthError::InvalidRequest("missing redirect_uri".to_string()))?;
+    let client_id = req.client_id.ok_or_else(|| AuthError::InvalidRequest("missing client_id".to_string()))?;
+    let client_secret = req.client_secret.ok_or_else(|| AuthError::InvalidRequest("missing client_secret".to_string()))?;
+    let code_verifier = req.code_verifier.ok_or_else(|| AuthError::InvalidRequest("missing code_verifier".to_string()))?;
+
+    if grant_type != "authorization_code" {
         return Err(AuthError::InvalidRequest("grant_type must be \"authorization_code\"".to_string()));
     }
-    let client = state.storage.get_oauth_client(&req.client_id).await?.ok_or(AuthError::InvalidClient)?;
-    let secrets_match: bool = client.client_secret.as_bytes().ct_eq(req.client_secret.as_bytes()).into();
+    let client = state.storage.get_oauth_client(&client_id).await?.ok_or(AuthError::InvalidClient)?;
+    let secrets_match: bool = client.client_secret.as_bytes().ct_eq(client_secret.as_bytes()).into();
     if !secrets_match {
         return Err(AuthError::InvalidClient);
     }
 
-    let code = state.storage.take_oauth_code(&req.code).await?.ok_or(AuthError::InvalidCode)?;
-    if code.client_id != req.client_id || code.redirect_uri != req.redirect_uri {
+    let oauth_code = state.storage.take_oauth_code(&code).await?.ok_or(AuthError::InvalidCode)?;
+    if oauth_code.client_id != client_id || oauth_code.redirect_uri != redirect_uri {
         return Err(AuthError::InvalidCode);
     }
-    if !verify_pkce(&req.code_verifier, &code.code_challenge) {
+    if !verify_pkce(&code_verifier, &oauth_code.code_challenge) {
         return Err(AuthError::InvalidPkce);
     }
 
@@ -152,13 +174,57 @@ async fn token(State(state): State<AppState>, Form(req): Form<TokenRequest>) -> 
         .storage
         .insert_mcp_token(&crate::storage::McpToken {
             token: token_value.clone(),
-            client_id: req.client_id,
-            schwab_user_id: code.schwab_user_id,
+            client_id,
+            schwab_user_id: oauth_code.schwab_user_id,
             expires_at,
         })
         .await?;
 
     Ok(Json(TokenResponse { access_token: token_value, token_type: "Bearer".to_string(), expires_in: MCP_TOKEN_LIFETIME_SECS }))
+}
+
+/// RFC 8414 authorization server metadata, served at the well-known path a compliant OAuth
+/// client (e.g. Claude Desktop/Claude.ai) probes to discover our endpoints instead of having
+/// them hardcoded.
+#[derive(Debug, Serialize)]
+pub struct OAuthAuthorizationServerMetadata {
+    pub issuer: String,
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    pub registration_endpoint: String,
+    pub code_challenge_methods_supported: Vec<String>,
+    pub grant_types_supported: Vec<String>,
+    pub response_types_supported: Vec<String>,
+}
+
+async fn oauth_authorization_server_metadata(State(state): State<AppState>) -> Json<OAuthAuthorizationServerMetadata> {
+    let issuer = state.public_base_url;
+    Json(OAuthAuthorizationServerMetadata {
+        authorization_endpoint: format!("{issuer}/oauth/authorize"),
+        token_endpoint: format!("{issuer}/oauth/token"),
+        registration_endpoint: format!("{issuer}/oauth/register"),
+        code_challenge_methods_supported: vec!["S256".to_string()],
+        grant_types_supported: vec!["authorization_code".to_string()],
+        response_types_supported: vec!["code".to_string()],
+        issuer,
+    })
+}
+
+/// RFC 9728 protected resource metadata, served at the well-known path a compliant OAuth
+/// client uses (often via the `WWW-Authenticate` header on a 401 — see
+/// `auth::middleware::bearer_auth`) to find which authorization server(s) protect this
+/// resource (`/mcp`).
+#[derive(Debug, Serialize)]
+pub struct OAuthProtectedResourceMetadata {
+    pub resource: String,
+    pub authorization_servers: Vec<String>,
+}
+
+async fn oauth_protected_resource_metadata(State(state): State<AppState>) -> Json<OAuthProtectedResourceMetadata> {
+    Json(OAuthProtectedResourceMetadata {
+        resource: format!("{}/mcp", state.public_base_url),
+        authorization_servers: vec![state.public_base_url],
+    })
 }
 
 pub fn provider_router(state: AppState) -> Router {
@@ -167,6 +233,8 @@ pub fn provider_router(state: AppState) -> Router {
         .route("/oauth/authorize", get(authorize))
         .route("/schwab/callback", get(schwab_callback))
         .route("/oauth/token", post(token))
+        .route("/.well-known/oauth-authorization-server", get(oauth_authorization_server_metadata))
+        .route("/.well-known/oauth-protected-resource", get(oauth_protected_resource_metadata))
         .with_state(state)
 }
 
@@ -179,11 +247,17 @@ mod tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
+    const TEST_ISSUER: &str = "https://schwab-mcp.example.com";
+
+    fn test_app_state(storage: Storage, schwab_config: SchwabAuthConfig) -> AppState {
+        AppState { storage, schwab_config, public_base_url: TEST_ISSUER.to_string() }
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn register_creates_client_and_returns_credentials(pool: PgPool) {
-        let state = AppState {
-            storage: Storage::from_pool(pool),
-            schwab_config: SchwabAuthConfig {
+        let state = test_app_state(
+            Storage::from_pool(pool),
+            SchwabAuthConfig {
                 client_id: "schwab-cid".into(),
                 client_secret: "schwab-secret".into(),
                 redirect_uri: "https://our-server.example.com/schwab/callback".into(),
@@ -191,7 +265,7 @@ mod tests {
                 api_base_url: "https://api.schwabapi.com".into(),
                 state_key: [1u8; 32],
             },
-        };
+        );
         let app = provider_router(state.clone());
 
         let body = serde_json::json!({
@@ -248,7 +322,7 @@ mod tests {
             api_base_url: "https://api.schwabapi.com".into(),
             state_key: [4u8; 32],
         };
-        let app = provider_router(AppState { storage, schwab_config: schwab_config.clone() });
+        let app = provider_router(test_app_state(storage, schwab_config.clone()));
 
         let verifier = "test-verifier-value-that-is-long-enough";
         let challenge = code_challenge_s256(verifier);
@@ -286,7 +360,7 @@ mod tests {
             api_base_url: "https://api.schwabapi.com".into(),
             state_key: [4u8; 32],
         };
-        let app = provider_router(AppState { storage, schwab_config });
+        let app = provider_router(test_app_state(storage, schwab_config));
 
         let uri = "/oauth/authorize?client_id=unknown&redirect_uri=https%3A%2F%2Fclaude.example.com%2Fcb&response_type=code&code_challenge=x&code_challenge_method=S256";
         let response = app.oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
@@ -322,7 +396,7 @@ mod tests {
             api_base_url: schwab_server.uri(),
             state_key: [4u8; 32],
         };
-        let app_state = AppState { storage: storage.clone(), schwab_config: schwab_config.clone() };
+        let app_state = test_app_state(storage.clone(), schwab_config.clone());
 
         let verifier = "test-verifier-value-that-is-long-enough";
         let challenge = code_challenge_s256(verifier);
@@ -393,7 +467,7 @@ mod tests {
             api_base_url: "https://api.schwabapi.com".into(),
             state_key: [4u8; 32],
         };
-        let app = provider_router(AppState { storage, schwab_config });
+        let app = provider_router(test_app_state(storage, schwab_config));
 
         let token_body = format!(
             "grant_type=authorization_code&code=code1&redirect_uri=https%3A%2F%2Fclaude.example.com%2Fcb&client_id={client_id}&client_secret={client_secret}&code_verifier=wrong-verifier"
@@ -435,7 +509,7 @@ mod tests {
             api_base_url: "https://api.schwabapi.com".into(),
             state_key: [4u8; 32],
         };
-        let app = provider_router(AppState { storage, schwab_config });
+        let app = provider_router(test_app_state(storage, schwab_config));
 
         let token_body = format!(
             "grant_type=authorization_code&code=code1&redirect_uri=https%3A%2F%2Fclaude.example.com%2Fcb&client_id={client_id}&client_secret={client_secret}&code_verifier=wrong-verifier"
@@ -469,7 +543,7 @@ mod tests {
             api_base_url: "https://api.schwabapi.com".into(),
             state_key: [4u8; 32],
         };
-        let app = provider_router(AppState { storage, schwab_config });
+        let app = provider_router(test_app_state(storage, schwab_config));
 
         let uri = "/oauth/authorize?client_id=unknown&redirect_uri=https%3A%2F%2Fclaude.example.com%2Fcb&response_type=code&code_challenge=x&code_challenge_method=S256";
         let response = app.oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
@@ -478,5 +552,96 @@ mod tests {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let body: crate::auth::OAuthErrorBody = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(body.error, "invalid_client");
+    }
+
+    fn default_schwab_config() -> SchwabAuthConfig {
+        SchwabAuthConfig {
+            client_id: "schwab-cid".into(),
+            client_secret: "schwab-secret".into(),
+            redirect_uri: "https://our-server.example.com/schwab/callback".into(),
+            oauth_base_url: "https://api.schwabapi.com".into(),
+            api_base_url: "https://api.schwabapi.com".into(),
+            state_key: [4u8; 32],
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn oauth_authorization_server_metadata_has_well_formed_shape(pool: PgPool) {
+        let app = provider_router(test_app_state(Storage::from_pool(pool), default_schwab_config()));
+
+        let response = app
+            .oneshot(Request::builder().uri("/.well-known/oauth-authorization-server").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["issuer"], TEST_ISSUER);
+        assert_eq!(json["authorization_endpoint"], format!("{TEST_ISSUER}/oauth/authorize"));
+        assert_eq!(json["token_endpoint"], format!("{TEST_ISSUER}/oauth/token"));
+        assert_eq!(json["registration_endpoint"], format!("{TEST_ISSUER}/oauth/register"));
+        assert_eq!(json["code_challenge_methods_supported"], serde_json::json!(["S256"]));
+        assert_eq!(json["grant_types_supported"], serde_json::json!(["authorization_code"]));
+        assert_eq!(json["response_types_supported"], serde_json::json!(["code"]));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn oauth_protected_resource_metadata_has_well_formed_shape(pool: PgPool) {
+        let app = provider_router(test_app_state(Storage::from_pool(pool), default_schwab_config()));
+
+        let response = app
+            .oneshot(Request::builder().uri("/.well-known/oauth-protected-resource").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["resource"], format!("{TEST_ISSUER}/mcp"));
+        assert_eq!(json["authorization_servers"], serde_json::json!([TEST_ISSUER]));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn authorize_missing_required_query_param_returns_structured_oauth_error(pool: PgPool) {
+        let app = provider_router(test_app_state(Storage::from_pool(pool), default_schwab_config()));
+
+        // `code_challenge_method` is entirely absent from the query string (not just
+        // empty) — before this fix, axum's `Query` extractor would reject this before the
+        // `authorize` handler ever ran, producing a bare non-JSON body.
+        let uri = "/oauth/authorize?client_id=unknown&redirect_uri=https%3A%2F%2Fclaude.example.com%2Fcb&response_type=code&code_challenge=x";
+        let response = app.oneshot(Request::builder().uri(uri).body(Body::empty()).unwrap()).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: crate::auth::OAuthErrorBody = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.error, "invalid_request");
+        assert!(body.error_description.contains("code_challenge_method"));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn token_missing_required_form_field_returns_structured_oauth_error(pool: PgPool) {
+        let app = provider_router(test_app_state(Storage::from_pool(pool), default_schwab_config()));
+
+        // `code_verifier` is entirely absent from the form body — before this fix, axum's
+        // `Form` extractor would reject this before the `token` handler ever ran.
+        let token_body = "grant_type=authorization_code&code=abc&redirect_uri=https%3A%2F%2Fclaude.example.com%2Fcb&client_id=cid&client_secret=secret";
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/oauth/token")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .body(Body::from(token_body))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: crate::auth::OAuthErrorBody = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.error, "invalid_request");
+        assert!(body.error_description.contains("code_verifier"));
     }
 }

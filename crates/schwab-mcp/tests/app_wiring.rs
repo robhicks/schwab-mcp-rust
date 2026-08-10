@@ -8,6 +8,7 @@ fn config_vars(database_url: &str) -> HashMap<String, String> {
     vars.insert("SCHWAB_REDIRECT_URI".to_string(), "https://example.com/schwab/callback".to_string());
     vars.insert("COOKIE_ENCRYPTION_KEY".to_string(), "0".repeat(64));
     vars.insert("DATABASE_URL".to_string(), database_url.to_string());
+    vars.insert("PUBLIC_BASE_URL".to_string(), "http://127.0.0.1:8788".to_string());
     vars
 }
 
