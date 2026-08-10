@@ -8,81 +8,115 @@ use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetQuotesToolParams {
+    /// Comma-separated ticker symbols, e.g. "AAPL,MSFT,SPY".
     pub symbols: String,
+    /// Comma-separated fields to include, e.g. "quote,fundamental". Omit for the default field set.
     pub fields: Option<String>,
+    /// Include indicative (delayed) quotes for symbols without a live quote.
     pub indicative: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetQuoteBySymbolIdToolParams {
+    /// A single ticker symbol, e.g. "AAPL".
     pub symbol_id: String,
+    /// Comma-separated fields to include, e.g. "quote,fundamental". Omit for the default field set.
     pub fields: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct SearchInstrumentsToolParams {
+    /// Symbol or search text, interpreted according to `projection`.
     pub symbol: String,
+    /// Search mode: "symbol-search", "symbol-regex", "desc-search", "desc-regex", or "fundamental".
     pub projection: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetInstrumentByCusipToolParams {
+    /// The 9-character CUSIP identifier of the instrument.
     pub cusip_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetMarketHoursToolParams {
+    /// Comma-separated market IDs, e.g. "equity,option,bond,future,forex".
     pub markets: String,
+    /// Date to check, "YYYY-MM-DD". Omit for today.
     pub date: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetMarketHoursByMarketIdToolParams {
+    /// A single market ID, e.g. "equity", "option", "bond", "future", or "forex".
     pub market_id: String,
+    /// Date to check, "YYYY-MM-DD". Omit for today.
     pub date: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetMoversToolParams {
+    /// Index symbol, e.g. "$SPX", "$COMPX", "$DJI".
     pub symbol_id: String,
+    /// Sort direction/metric, e.g. "up", "down", "volume".
     pub sort: String,
+    /// Mover window in minutes (e.g. 1, 5, 10, 30, 60). Omit for the server default.
     pub frequency: Option<i32>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetOptionChainToolParams {
+    /// The underlying ticker symbol, e.g. "AAPL".
     pub symbol: String,
+    /// "CALL", "PUT", or "ALL". Omit for "ALL".
     pub contract_type: Option<String>,
+    /// Number of strikes to return above and below the at-the-money price.
     pub strike_count: Option<i32>,
     pub include_underlying_quote: Option<bool>,
+    /// Option strategy, e.g. "SINGLE", "COVERED", "VERTICAL". Omit for "SINGLE".
     pub strategy: Option<String>,
+    /// Strike interval for spread strategies.
     pub interval: Option<f64>,
+    /// Return only options at this exact strike price.
     pub strike: Option<f64>,
+    /// Range filter relative to the underlying price, e.g. "ITM", "OTM", "ALL".
     pub range: Option<String>,
+    /// Only include expirations on/after this date, "YYYY-MM-DD".
     pub from_date: Option<String>,
+    /// Only include expirations on/before this date, "YYYY-MM-DD".
     pub to_date: Option<String>,
     pub volatility: Option<f64>,
     pub underlying_price: Option<f64>,
     pub interest_rate: Option<f64>,
     pub days_to_expiration: Option<i32>,
+    /// Expiration month abbreviation, e.g. "JAN". Omit for all months.
     pub exp_month: Option<String>,
+    /// "S" for standard or "NS" for non-standard contracts. Omit for both.
     pub option_type: Option<String>,
     pub entitlement: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetOptionExpirationChainToolParams {
+    /// The underlying ticker symbol, e.g. "AAPL".
     pub symbol: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetPriceHistoryToolParams {
+    /// The ticker symbol, e.g. "AAPL".
     pub symbol: String,
+    /// Period unit: "day", "month", "year", or "ytd".
     pub period_type: Option<String>,
+    /// Number of periods to return, valid range depends on `period_type`.
     pub period: Option<i32>,
+    /// Candle unit: "minute", "daily", "weekly", or "monthly".
     pub frequency_type: Option<String>,
+    /// Candle size within `frequency_type`, e.g. 1, 5, 10, 15, 30.
     pub frequency: Option<i32>,
+    /// Start of the range, as epoch milliseconds. Omit to use `period`/`period_type` instead.
     pub start_date: Option<i64>,
+    /// End of the range, as epoch milliseconds. Omit to use `period`/`period_type` instead.
     pub end_date: Option<i64>,
     pub need_extended_hours_data: Option<bool>,
     pub need_previous_close: Option<bool>,

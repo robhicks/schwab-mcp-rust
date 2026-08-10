@@ -6,6 +6,21 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
 use schwab_api::SchwabClient;
 use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
+use tokio::sync::RwLock;
+
+/// How long a cached `account_number -> masked display value` map (see
+/// `tools/trader.rs::account_display_map`) stays fresh before we re-fetch it from Schwab.
+pub(crate) const ACCOUNT_MAP_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// One session's cached account-display map plus the `Instant` it was fetched at.
+type AccountMapCacheEntry = (Instant, Arc<HashMap<String, String>>);
+
+/// Cache of `account_display_map` results, keyed by `schwab_user_id`. See the field comment
+/// on `SchwabTools::account_map_cache`.
+pub(crate) type AccountMapCache = Arc<RwLock<HashMap<String, AccountMapCacheEntry>>>;
 
 #[derive(Clone)]
 pub struct SchwabTools {
@@ -13,6 +28,11 @@ pub struct SchwabTools {
     schwab_config: SchwabAuthConfig,
     http: reqwest::Client,
     tool_router: rmcp::handler::server::router::tool::ToolRouter<Self>,
+    // Keyed by `schwab_user_id`. Avoids re-fetching `get_account_numbers` from Schwab on
+    // every single trader-tool invocation just to build the account-number scrubbing map —
+    // see `tools/trader.rs::account_display_map`. No background eviction: entries are just
+    // checked against `ACCOUNT_MAP_CACHE_TTL` on read and replaced when stale.
+    pub(crate) account_map_cache: AccountMapCache,
 }
 
 impl SchwabTools {
@@ -27,6 +47,7 @@ impl SchwabTools {
             // methods — this block only has `new`/`schwab_client_for_session`, so it stays
             // unannotated. Both routers are combined here so all 22 tools are reachable.
             tool_router: Self::market_tool_router() + Self::trader_tool_router(),
+            account_map_cache: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -63,7 +84,7 @@ impl SchwabTools {
             self.storage.upsert_schwab_tokens(&tokens).await.map_err(to_mcp_error)?;
         }
 
-        Ok(SchwabClient::new(self.schwab_config.api_base_url.clone(), tokens.access_token))
+        Ok(SchwabClient::with_http(self.http.clone(), self.schwab_config.api_base_url.clone(), tokens.access_token))
     }
 
     /// Test-only accessor onto the tool router, used to assert that `#[tool]` methods are

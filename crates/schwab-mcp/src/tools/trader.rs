@@ -1,4 +1,5 @@
-use crate::server::{json_result, to_mcp_error, SchwabTools};
+use crate::auth::CURRENT_AUTH;
+use crate::server::{json_result, to_mcp_error, SchwabTools, ACCOUNT_MAP_CACHE_TTL};
 use crate::tools::scrub::{build_account_display_map, scrub_account_identifiers};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
@@ -9,18 +10,35 @@ use schwab_api::SchwabClient;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Instant;
 
 // Untagged — `account_display_map` is a plain helper, not a `#[tool]`, so it doesn't
 // need to live inside the `#[tool_router]`-annotated block below.
 impl SchwabTools {
-    pub(crate) async fn account_display_map(&self, client: &SchwabClient) -> Result<HashMap<String, String>, McpError> {
+    /// Resolves the calling session's `account_number -> masked display value` map,
+    /// reusing a cached copy (keyed by `schwab_user_id`, valid for
+    /// `ACCOUNT_MAP_CACHE_TTL`) instead of calling Schwab's `getAccountNumbers` endpoint
+    /// on every single trader-tool invocation. 9 of the 12 trader tools call this.
+    pub(crate) async fn account_display_map(&self, client: &SchwabClient) -> Result<Arc<HashMap<String, String>>, McpError> {
+        let schwab_user_id = CURRENT_AUTH.with(|ctx| ctx.schwab_user_id.clone());
+
+        if let Some((cached_at, map)) = self.account_map_cache.read().await.get(&schwab_user_id) {
+            if cached_at.elapsed() < ACCOUNT_MAP_CACHE_TTL {
+                return Ok(map.clone());
+            }
+        }
+
         let accounts = schwab_api::trader::get_account_numbers(client).await.map_err(to_mcp_error)?;
-        Ok(build_account_display_map(&accounts))
+        let map = Arc::new(build_account_display_map(&accounts));
+        self.account_map_cache.write().await.insert(schwab_user_id, (Instant::now(), map.clone()));
+        Ok(map)
     }
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetAccountsToolParams {
+    /// Comma-separated fields to include, e.g. "positions". Omit for the default field set.
     pub fields: Option<String>,
 }
 
@@ -29,64 +47,92 @@ pub struct GetAccountNumbersToolParams {}
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetAccountToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// Comma-separated fields to include, e.g. "positions". Omit for the default field set.
     pub fields: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetOrdersToolParams {
+    /// Maximum number of orders to return. Omit for the server default.
     pub max_results: Option<i32>,
+    /// Start of the date range, ISO-8601 with time and offset, e.g. "2024-01-01T00:00:00.000Z".
     pub from_entered_time: String,
+    /// End of the date range, ISO-8601 with time and offset, e.g. "2024-03-01T00:00:00.000Z".
     pub to_entered_time: String,
+    /// Filter by order status, e.g. "FILLED", "WORKING", "CANCELED". Omit for all statuses.
     pub status: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetOrdersByAccountNumberToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// Maximum number of orders to return. Omit for the server default.
     pub max_results: Option<i32>,
+    /// Start of the date range, ISO-8601 with time and offset, e.g. "2024-01-01T00:00:00.000Z".
     pub from_entered_time: String,
+    /// End of the date range, ISO-8601 with time and offset, e.g. "2024-03-01T00:00:00.000Z".
     pub to_entered_time: String,
+    /// Filter by order status, e.g. "FILLED", "WORKING", "CANCELED". Omit for all statuses.
     pub status: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct PlaceOrderToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// The order request body, matching Schwab's order object schema (orderType, session,
+    /// duration, orderLegCollection, etc.).
     pub order: Value,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetOrderToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// The Schwab order ID.
     pub order_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct CancelOrderToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// The Schwab order ID.
     pub order_id: i64,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct ReplaceOrderToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// The Schwab order ID to replace.
     pub order_id: i64,
+    /// The replacement order request body, matching Schwab's order object schema.
     pub order: Value,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetTransactionsToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// Start of the date range, ISO-8601, e.g. "2024-01-01T00:00:00.000Z".
     pub start_date: String,
+    /// End of the date range, ISO-8601, e.g. "2024-03-01T00:00:00.000Z".
     pub end_date: String,
+    /// Filter to transactions involving this symbol. Omit for all symbols.
     pub symbol: Option<String>,
+    /// Transaction type filter, e.g. "TRADE", "DIVIDEND_OR_INTEREST".
     pub types: String,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct GetTransactionToolParams {
+    /// The account's hashValue from get_account_numbers — NOT the displayed/masked account number.
     pub account_number: String,
+    /// The Schwab transaction (activity) ID.
     pub transaction_id: i64,
 }
 
