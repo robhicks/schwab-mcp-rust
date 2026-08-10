@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod config;
+pub mod http_client;
 pub mod log_redaction;
 pub mod server;
 pub mod storage;
@@ -21,6 +22,7 @@ pub async fn build_router(config: &AppConfig) -> anyhow::Result<axum::Router> {
     let app_state = AppState {
         storage: storage.clone(),
         schwab_config: schwab_config.clone(),
+        http: http_client::build_client(),
         public_base_url: config.public_base_url.clone(),
     };
     let oauth_routes = provider_router(app_state);

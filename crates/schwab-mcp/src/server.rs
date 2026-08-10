@@ -20,7 +20,7 @@ impl SchwabTools {
         Self {
             storage,
             schwab_config,
-            http: reqwest::Client::new(),
+            http: crate::http_client::build_client(),
             // `#[tool_router(router = market_tool_router)]` and
             // `#[tool_router(router = trader_tool_router)]` live on the impl blocks in
             // tools/market.rs and tools/trader.rs, which actually carry the `#[tool]`
@@ -140,6 +140,10 @@ pub(crate) fn json_result(data: impl Serialize) -> Result<CallToolResult, McpErr
     Ok(CallToolResult::success(vec![Content::text(text)]))
 }
 
+/// Logs the full error detail (which can include e.g. `sqlx::Error` connection/DSN
+/// detail, or upstream Schwab response bodies) at error level, but never forwards that
+/// detail to the MCP client — only a generic message crosses the trust boundary.
 pub(crate) fn to_mcp_error(err: impl std::fmt::Display) -> McpError {
-    McpError::internal_error(err.to_string(), None)
+    tracing::error!(error = %err, "tool call failed");
+    McpError::internal_error("internal error", None)
 }

@@ -47,13 +47,25 @@ pub struct OAuthErrorBody {
 
 impl IntoResponse for AuthError {
     fn into_response(self) -> Response {
+        // Only these three variants indicate a real incident (a storage failure, or Schwab
+        // itself misbehaving) worth error-level logging; the rest are normal 4xx client
+        // traffic (bad requests, unknown clients, expired/invalid codes) and are left alone.
         let (status, error) = match &self {
             AuthError::InvalidRequest(_) | AuthError::InvalidState => (StatusCode::BAD_REQUEST, "invalid_request"),
             AuthError::InvalidClient => (StatusCode::UNAUTHORIZED, "invalid_client"),
             AuthError::InvalidCode | AuthError::InvalidPkce => (StatusCode::BAD_REQUEST, "invalid_grant"),
-            AuthError::Storage(_) => (StatusCode::INTERNAL_SERVER_ERROR, "server_error"),
-            AuthError::Schwab(_) => (StatusCode::BAD_GATEWAY, "server_error"),
-            AuthError::SchwabResponseShape(_) => (StatusCode::BAD_GATEWAY, "server_error"),
+            AuthError::Storage(_) => {
+                tracing::error!(error = %self, "oauth request failed");
+                (StatusCode::INTERNAL_SERVER_ERROR, "server_error")
+            }
+            AuthError::Schwab(_) => {
+                tracing::error!(error = %self, "oauth request failed");
+                (StatusCode::BAD_GATEWAY, "server_error")
+            }
+            AuthError::SchwabResponseShape(_) => {
+                tracing::error!(error = %self, "oauth request failed");
+                (StatusCode::BAD_GATEWAY, "server_error")
+            }
         };
         (status, Json(OAuthErrorBody { error: error.to_string(), error_description: self.to_string() })).into_response()
     }

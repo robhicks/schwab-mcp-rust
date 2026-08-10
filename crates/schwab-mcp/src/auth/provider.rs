@@ -18,6 +18,10 @@ use tracing;
 pub struct AppState {
     pub storage: Storage,
     pub schwab_config: SchwabAuthConfig,
+    /// Shared client for outbound HTTP calls this router makes itself (currently just the
+    /// Schwab token exchange in `schwab_callback`), reused instead of building a fresh
+    /// `reqwest::Client` — and paying for a fresh TLS handshake — per request.
+    pub http: reqwest::Client,
     /// This server's own externally-reachable base URL, used as the OAuth `issuer` in the
     /// RFC 8414/9728 discovery documents served below.
     pub public_base_url: String,
@@ -109,8 +113,7 @@ pub struct CallbackQuery {
 }
 
 async fn schwab_callback(State(state): State<AppState>, Query(q): Query<CallbackQuery>) -> Result<impl IntoResponse, AuthError> {
-    let http = reqwest::Client::new();
-    let result = handle_schwab_callback(&state.schwab_config, &state.storage, &http, &q.code, &q.state).await?;
+    let result = handle_schwab_callback(&state.schwab_config, &state.storage, &state.http, &q.code, &q.state).await?;
 
     let mut redirect_url = url::Url::parse(&result.redirect_uri).map_err(|e| AuthError::InvalidRequest(e.to_string()))?;
     redirect_url.query_pairs_mut().append_pair("code", &result.oauth_code);
@@ -250,7 +253,7 @@ mod tests {
     const TEST_ISSUER: &str = "https://schwab-mcp.example.com";
 
     fn test_app_state(storage: Storage, schwab_config: SchwabAuthConfig) -> AppState {
-        AppState { storage, schwab_config, public_base_url: TEST_ISSUER.to_string() }
+        AppState { storage, schwab_config, http: crate::http_client::build_client(), public_base_url: TEST_ISSUER.to_string() }
     }
 
     #[sqlx::test(migrations = "./migrations")]

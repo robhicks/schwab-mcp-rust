@@ -10,9 +10,25 @@ pub struct SchwabClient {
 }
 
 impl SchwabClient {
+    /// Builds a `SchwabClient` with its own dedicated `reqwest::Client`, bounded by a
+    /// 10s connect timeout and 30s overall request timeout so a stalled Schwab response
+    /// can't hang a caller indefinitely. Prefer `with_http` when a `reqwest::Client` is
+    /// already available (e.g. one shared across a long-lived component) — its clones
+    /// share the underlying connection pool, avoiding a fresh TLS handshake per client.
     pub fn new(base_url: String, access_token: String) -> Self {
+        let http = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .expect("reqwest client builds");
+        Self::with_http(http, base_url, access_token)
+    }
+
+    /// Builds a `SchwabClient` that reuses an existing `reqwest::Client` (and therefore
+    /// its connection pool) instead of constructing a new one.
+    pub fn with_http(http: reqwest::Client, base_url: String, access_token: String) -> Self {
         Self {
-            http: reqwest::Client::new(),
+            http,
             base_url,
             access_token: RwLock::new(access_token),
         }
