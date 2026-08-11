@@ -19,9 +19,11 @@ FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates libssl3 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -u 1000 -m schwab
 
 COPY --from=builder /app/target/release/schwab-mcp /usr/local/bin/schwab-mcp
 
+USER schwab
 EXPOSE 8788
 CMD ["/usr/local/bin/schwab-mcp"]

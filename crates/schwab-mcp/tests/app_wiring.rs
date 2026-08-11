@@ -38,3 +38,23 @@ async fn build_router_runs_migrations_and_serves_oauth_register() {
 
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+/// Guards the endpoint `[[http_service.checks]]` in `fly.toml` polls to gate a Fly.io
+/// rolling deploy — without a real DB round-trip here, a deploy that boots the process
+/// but can't reach Postgres would still report healthy and roll out.
+#[tokio::test]
+async fn health_check_round_trips_the_database() {
+    let database_url = std::env::var("DATABASE_URL").expect("set DATABASE_URL to a running Postgres instance for this test");
+    let config = AppConfig::from_map(&config_vars(&database_url)).unwrap();
+
+    let router = schwab_mcp::build_router(&config).await.unwrap();
+
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    let response =
+        router.oneshot(Request::builder().method("GET").uri("/health").body(Body::empty()).unwrap()).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+}
