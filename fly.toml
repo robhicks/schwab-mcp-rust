@@ -1,0 +1,31 @@
+app = "schwab-mcp-rust"
+primary_region = "iad"
+
+[build]
+
+[env]
+  BIND_ADDRESS = "0.0.0.0:8788"
+  LOG_LEVEL = "info"
+  ENVIRONMENT = "production"
+  PUBLIC_BASE_URL = "https://schwab-mcp-rust.fly.dev"
+  SCHWAB_REDIRECT_URI = "https://schwab-mcp-rust.fly.dev/schwab/callback"
+
+[http_service]
+  internal_port = 8788
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

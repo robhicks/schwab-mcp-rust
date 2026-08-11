@@ -54,6 +54,12 @@ impl Storage {
         sqlx::migrate!("./migrations").run(&self.pool).await
     }
 
+    /// Used by the `/health` route (see `lib.rs`) so Fly's deploy health check actually
+    /// verifies DB connectivity, not just "the process is running".
+    pub async fn health_check(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT 1").execute(&self.pool).await.map(|_| ())
+    }
+
     pub async fn insert_oauth_client(&self, client_id: &str, client_secret: &str, redirect_uris: &[String], name: &str) -> Result<(), sqlx::Error> {
         sqlx::query!(
             "INSERT INTO oauth_clients (client_id, client_secret, redirect_uris, name) VALUES ($1, $2, $3, $4)",
